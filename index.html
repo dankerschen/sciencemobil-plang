@@ -545,25 +545,40 @@ async function login(pw){
   try{const d=await fetchData(pw);
     S.pw=pw;S.me=d.guide;LS.set('pw',pw);LS.set('me',d.guide);
     S.guide=d.guide;LS.set('guide',d.guide);S.view='agenda';LS.set('view','agenda');
-    await load(true,d);scrollToToday();}
+    S.scrolled=false;await load(true,d);}
   catch(e){showLogin(e.message==='auth'?'D’Passwuert stëmmt net.':'Keng Verbindung. Probéier méi spéit nach eng Kéier.');}
 }
 function logout(){['pw','me','csv','csvAt','guide','places','edits'].forEach(LS.del);S.places={};S.edits={};S.pw='';S.me='';S.model=null;S.guide='';showLogin('');}
-async function load(force,pre){
-  if(!S.pw){if(!document.querySelector('#login'))showLogin('');return;} // don't wipe a half-typed password on refresh/focus
-  if(!force&&Date.now()-S.fetchedAt<60000&&S.model)return;
-  $('#status').textContent='Aktualiséieren…';$('#status').className='';
-  let text=null;
-  try{const d=pre||await fetchData(S.pw);text=d.csv;S.me=d.guide;LS.set('me',d.guide);setPlaces(d.places);setEdits(d.edits);}
-  catch(e){if(e.message==='auth'){logout();showLogin('D’Passwuert gëllt net méi. Frë den Dan no deem neien.');return;}}
-  if(text){S.offline=false;S.fetchedAt=Date.now();LS.set('csv',text);LS.set('csvAt',String(S.fetchedAt));}
-  else{text=LS.get('csv');S.offline=true;S.fetchedAt=+LS.get('csvAt')||0;}
-  if(!text){$('#status').textContent='D’Tabell konnt net geluede ginn an et ass nach näischt gespäichert.';$('#status').className='off';return;}
+// builds the model from a sheet text and shows it; scrolls to this week the first time only
+function useText(text){
   try{S.base=buildModel(parseCSV(text),CONFIG.hideGuides);S.full=applyEdits(S.base,S.edits);S.horizon=horizonEnd();
     S.lastDay=S.full.days.map(d=>d.date).pop()||'';
     applyLimit();}catch(e){$('#status').textContent='D’Layout vun der Tabell konnt net gelies ginn: '+e.message;$('#status').className='off';return;}
   if(S.guide&&!S.model.guides.some(g=>g.toLowerCase()===S.guide.toLowerCase()))S.guide='';
   render();
+  if(!S.scrolled&&S.view!=='team'){S.scrolled=true;scrollToToday();}
+}
+// The last sheet (with addresses and app edits) is kept on the phone: on opening, it is shown at once from there,
+// then the new version is fetched in the background and the screen only redraws if something changed.
+async function load(force,pre){
+  if(!S.pw){if(!document.querySelector('#login'))showLogin('');return;} // don't wipe a half-typed password on refresh/focus
+  if(!force&&Date.now()-S.fetchedAt<60000&&S.model)return;
+  const cached=LS.get('csv');
+  if(!S.model&&cached&&!pre){S.offline=false;S.fetchedAt=+LS.get('csvAt')||0;useText(cached);}
+  $('#status').textContent='Aktualiséieren…';$('#status').className='';
+  let d=null;
+  try{d=pre||await fetchData(S.pw);}
+  catch(e){if(e.message==='auth'){logout();showLogin('D’Passwuert gëllt net méi. Frë den Dan no deem neien.');return;}}
+  if(d&&d.csv){
+    const changed=!S.model||d.csv!==cached||JSON.stringify(d.places||{})!==JSON.stringify(S.places)||JSON.stringify(d.edits||{})!==JSON.stringify(S.edits);
+    S.me=d.guide;LS.set('me',d.guide);setPlaces(d.places);setEdits(d.edits);
+    S.offline=false;S.fetchedAt=Date.now();LS.set('csv',d.csv);LS.set('csvAt',String(S.fetchedAt));
+    if(changed)useText(d.csv);else setStatus();
+    return;}
+  // no connection: keep (or show) the saved version
+  S.offline=true;S.fetchedAt=+LS.get('csvAt')||0;
+  if(!cached){$('#status').textContent='D’Tabell konnt net geluede ginn an et ass nach näischt gespäichert.';$('#status').className='off';return;}
+  if(!S.model)useText(cached);else setStatus();
 }
 // shown period: this week + showWeeks weeks, plus showWeeks more for each tap on "next 6 weeks" (S.more)
 const viewEnd=more=>addDays(mondayOf(ymd(new Date())),7*CONFIG.showWeeks*(1+more)+6);
@@ -799,7 +814,7 @@ document.addEventListener('submit',e=>{if(e.target.id!=='login')return;e.prevent
 $('#q').addEventListener('input',e=>{S.q=e.target.value.trim().toLowerCase();render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(false);});
 setInterval(()=>{if(!document.hidden)load(true);},CONFIG.refreshMinutes*60000);
-load(true).then(()=>{if(S.view==='agenda')scrollToToday();});
+load(true);
 </script>
 </body>
 </html>
