@@ -77,6 +77,7 @@ main{padding:10px 12px 40px;max-width:760px;margin:0 auto}
 .ev.meet{background:var(--today);margin:4px -12px 0;padding:6px 12px;border-top:none}
 .notes{font-size:13px;color:var(--mute);margin-top:6px}
 .notes div{margin-top:2px}
+.info{font-size:13px;color:var(--mute);opacity:.75;font-style:italic;margin-top:4px}
 details{margin-top:6px;font-size:13px}
 summary{cursor:pointer;color:var(--accent)}
 a{color:var(--accent)}
@@ -221,6 +222,8 @@ const isCode=v=>/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\-]{1,14}$/.test(v)&&!/^(op|of|of\/o
 const MARKER=/^(of\s*\/\s*op\w*|ofriichten?|opriichten?)\b[\s,:;-]*/i; // also "Ofriichte vum Science Mobil"
 // team meetings, trainings etc. (in Thema or in a Remarque column) become calendar events
 const MEET=/r[eé]union|reunioun|versammlung|sitzung|meeting|\bteams\b|teambuilding|formation|klausur|besprech/i;
+// "hei kënne mir keng Klass huelen", "keng Klassen vun hinnen aus", "keen C2": no event, only a grey info line in the day
+const NOCLASS=/\bkeng\s+klass|\bkee[nm]\s+(?:klass|c\s?\d)|pas\s+de\s+classe|keine\s+klasse/i;
 const ALLDAY=/ganz(en)?\s*dag|ganzen\s*tag|journ[eé]e\s*enti[eè]re|toute\s*la\s*journ[eé]e/i;
 const CLOCK=/\b\d{1,2}\s*h\s*\d{0,2}\b|\b\d{1,2}:\d{2}\b/i; // a real clock time (not a date like 10.09)
 // a meeting with Isabelle or Kim where no guide is named is only for SA and AL
@@ -272,7 +275,7 @@ function buildModel(rows,hide){
   const days=new Map(),placements=[{lines:[]}];
   // between: after an "ofriichten" and before the next "opriichten" or class (e.g. the Christmas holidays), days belong to no site
   let pi=0,cur=null,sawDate=false,lastG=[],between=false;
-  const dayOf=d=>{if(!days.has(d))days.set(d,{date:d,pl:between?-1:pi,sessions:[],events:[],notes:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});return days.get(d);};
+  const dayOf=d=>{if(!days.has(d))days.set(d,{date:d,pl:between?-1:pi,sessions:[],events:[],notes:[],info:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});return days.get(d);};
 
   for(let i=1;i<rows.length;i++){
     const r=rows[i];
@@ -321,7 +324,8 @@ function buildModel(rows,hide){
       const lead=/^\s*(\d{1,2})\s*[h:]\s*(\d{2})?\s*[:\-–]?\s*/.exec(title); // "13h45: Reunioun Éislek a Guttland"
       if(!st&&lead&&title.length>lead[0].length){st=lead[1].padStart(2,'0')+':'+(lead[2]||'00');title=title.slice(lead[0].length);}
       const meet=MEET.test(title),allDay=!st&&(meet||ALLDAY.test(cellv(r,C.start)))&&(meet||!!thema);
-      if(st||allDay)day.events.push({start:st,end:en,title,guides:own,allDay,meet});
+      if(NOCLASS.test(title)&&!meet)day.info.push({start:st,end:en,text:title});
+      else if(st||allDay)day.events.push({start:st,end:en,title,guides:own,allDay,meet});
       else day.notes.push(title);
     }
     if(cutAfter){placements.push({lines:[]});pi=placements.length-1;between=true;}
@@ -375,7 +379,7 @@ function applyEdits(model,edits){
   const list=Object.values(edits||{});
   const days=new Map(model.days.map(d=>[d.date,{...d,events:[]}]));
   const dayAt=date=>{if(!days.has(date)){const prev=[...days.keys()].filter(k=>k<date).sort().pop();
-    days.set(date,{date,pl:prev?days.get(prev).pl:0,sessions:[],events:[],notes:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});}
+    days.set(date,{date,pl:prev?days.get(prev).pl:0,sessions:[],events:[],notes:[],info:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});}
     return days.get(date);};
   const byRef={};for(const x of list)if(x.ref)byRef[x.ref]=x;
   const mk=(x,base)=>({...(base||{}),start:x.allDay?'':x.start||'',end:x.allDay?'':x.end||'',allDay:!!x.allDay||!x.start,
@@ -661,11 +665,14 @@ function dayHtml(m,day,g,today){
   if(day.teardown&&teamOn)h+=`<span class="tag">Ofriichten</span>`;
   h+=`</span></div>`;
   if(place)h+=`<div class="addr">📍 ${esc(place.a)}${place.src==='sheet'?' <span class="evby">(aus der Tabell)</span>':place.src==='guess'?' <span class="evby">(nëmmen d’Schoul gesicht)</span>':''}<button class="link" data-site="${esc(site)}" title="Adress änneren">${place.src==='guess'?'Adress androen':'änneren'}</button></div>`;
-  if(free){return h+`<div class="meta">${day.sessions.length?'Net agedeelt':'–'}</div></div>`;}
+  // "no class" texts from the sheet: grey info only (no event, not in the team grid or the phone calendar)
+  const info=(day.info||[]).map(x=>`<div class="info">${x.start?esc(x.start)+(x.end?'–'+esc(x.end):'')+' ':''}${esc(x.text)}</div>`).join('');
+  if(free){return h+`<div class="meta">${day.sessions.length?'Net agedeelt':'–'}</div>${info}</div>`;}
   for(const x of d.s.filter(x=>matchQ(x,q)))h+=sessHtml(x);
   for(const e of d.ev){const who=e.guides.length?e.guides.join(', '):'';
     const by=e.edit?(e.edit.ref?'geännert':'derbäigesat')+' vum '+e.edit.by:'';
     h+=`<div class="ev${e.meet?' meet':''}"><div class="evrow"><span class="t"><b>${e.allDay?'Ganzen Dag':esc(e.start)+(e.end&&e.end!==e.start?'–'+esc(e.end):'')}</b> ${e.meet?'👥 ':''}${esc(e.title)}${who&&!(who.toLowerCase()===g.toLowerCase())?` <span class="evby">(${esc(who)})</span>`:''}${by?`<br><span class="evby">${esc(by)}</span>`:''}</span><button class="evedit" data-ev="${esc(e.key)}" data-date="${day.date}" title="Änneren" aria-label="Änneren">✎</button></div></div>`;}
+  h+=info;
   const notes=[...d.pn.map(p=>p.text),...(teamOn?day.notes:[]),...(teamOn?day.logi:[])];
   if(notes.length)h+=`<div class="notes">${notes.map(n=>`<div>• ${linkify(n)}</div>`).join('')}</div>`;
   const pl=m.placements[day.pl];
