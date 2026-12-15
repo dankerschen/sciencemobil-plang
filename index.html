@@ -522,9 +522,10 @@ function evForm(e,date){
   document.body.appendChild(d);f.title.focus();
 }
 // asks the worker for the sheet; returns {guide,csv}, or throws 'auth' (wrong password) / 'net' (offline, server down)
-async function fetchData(pw){
+// fresh: the worker asks Google now instead of using its copy of up to a minute ago (↻ button)
+async function fetchData(pw,fresh){
   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),15000);
-  try{const r=await fetch(CONFIG.apiBase+'api/data',{headers:{authorization:'Bearer '+pw},signal:ctl.signal,cache:'no-store'});
+  try{const r=await fetch(CONFIG.apiBase+'api/data'+(fresh?'?fresh=1':''),{headers:{authorization:'Bearer '+pw},signal:ctl.signal,cache:'no-store'});
     if(r.status===401)throw new Error('auth');
     if(!r.ok)throw new Error('net');return await r.json();}
   catch(e){throw new Error(e.message==='auth'?'auth':'net');}
@@ -560,14 +561,14 @@ function useText(text){
 }
 // The last sheet (with addresses and app edits) is kept on the phone: on opening, it is shown at once from there,
 // then the new version is fetched in the background and the screen only redraws if something changed.
-async function load(force,pre){
+async function load(force,pre,fresh){
   if(!S.pw){if(!document.querySelector('#login'))showLogin('');return;} // don't wipe a half-typed password on refresh/focus
   if(!force&&Date.now()-S.fetchedAt<60000&&S.model)return;
   const cached=LS.get('csv');
   if(!S.model&&cached&&!pre){S.offline=false;S.fetchedAt=+LS.get('csvAt')||0;useText(cached);}
   $('#status').textContent='Aktualiséieren…';$('#status').className='';
   let d=null;
-  try{d=pre||await fetchData(S.pw);}
+  try{d=pre||await fetchData(S.pw,fresh);}
   catch(e){if(e.message==='auth'){logout();showLogin('D’Passwuert gëllt net méi. Frë den Dan no deem neien.');return;}}
   if(d&&d.csv){
     const changed=!S.model||d.csv!==cached||JSON.stringify(d.places||{})!==JSON.stringify(S.places)||JSON.stringify(d.edits||{})!==JSON.stringify(S.edits);
@@ -787,7 +788,7 @@ document.addEventListener('click',e=>{
   if(chip){S.guide=chip.dataset.g===S.guide?'':chip.dataset.g;localStorage.setItem('guide',S.guide);if(S.guide&&S.view==='team'&&false){}render();return;}
   const tab=e.target.closest('.tab');
   if(tab){S.view=tab.dataset.v;localStorage.setItem('view',S.view);render();if(S.view==='agenda')scrollToToday();return;}
-  if(e.target.id==='refresh'){load(true);return;}
+  if(e.target.id==='refresh'){load(true,null,true);return;}
   if(e.target.id==='showpast'){S.showPast=true;render();return;}
   if(e.target.id==='pw'){S.week=addDays(S.week,-7);render();return;}
   if(e.target.id==='nw'){if(addDays(S.week,7)<=S.lastDay){S.week=addDays(S.week,7);
