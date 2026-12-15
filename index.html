@@ -270,8 +270,9 @@ function buildModel(rows,hide){
     return kindOf({code:null,text:t});};
 
   const days=new Map(),placements=[{lines:[]}];
-  let pi=0,cur=null,sawDate=false,lastG=[];
-  const dayOf=d=>{if(!days.has(d))days.set(d,{date:d,pl:pi,sessions:[],events:[],notes:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});return days.get(d);};
+  // between: after an "ofriichten" and before the next "opriichten" or class (e.g. the Christmas holidays), days belong to no site
+  let pi=0,cur=null,sawDate=false,lastG=[],between=false;
+  const dayOf=d=>{if(!days.has(d))days.set(d,{date:d,pl:between?-1:pi,sessions:[],events:[],notes:[],pnotes:[],conge:[],logi:[],setup:false,teardown:false});return days.get(d);};
 
   for(let i=1;i<rows.length;i++){
     const r=rows[i];
@@ -289,8 +290,10 @@ function buildModel(rows,hide){
     if(cutNow){placements.push({lines:[]});pi=placements.length-1;}
     const a=cellv(r,C.a);
     if(a)placements[pi].lines.push(a);
+    if(setup||cellv(r,C.teacher)||cellv(r,C.cycle))between=false;
 
     const day=dayOf(cur);
+    if(setup&&day.pl<0)day.pl=pi; // the setup row is not the day's first row
     if(setup)day.setup=true;
     if(teardown)day.teardown=true;
 
@@ -321,7 +324,7 @@ function buildModel(rows,hide){
       if(st||allDay)day.events.push({start:st,end:en,title,guides:own,allDay,meet});
       else day.notes.push(title);
     }
-    if(cutAfter){placements.push({lines:[]});pi=placements.length-1;}
+    if(cutAfter){placements.push({lines:[]});pi=placements.length-1;between=true;}
   }
   for(const p of placements){
     const ls=p.lines.filter(l=>!/_|trimester/i.test(l)&&!isStatus(l)&&!/^\d{1,3}$/.test(l));
