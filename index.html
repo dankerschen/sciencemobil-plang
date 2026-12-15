@@ -218,7 +218,7 @@ function times(startS,endS){
 const isStatus=l=>/planning|plang|datum|period|dates confirm|provisoresch|expobooking|^egal$/i.test(l)||/^\d{1,2}[\/.]\d{1,2}\s*:/.test(l);
 const cleanTitle=t=>t.replace(/\s+\d.*$/,'').replace(/[*]+/g,'').trim()||t;
 const isCode=v=>/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ.\-]{1,14}$/.test(v)&&!/^(op|of|of\/op|cong[eé])$/i.test(v);
-const MARKER=/^(of\s*\/\s*op\w*|ofriichten|opriichten)\b[\s,:;-]*/i;
+const MARKER=/^(of\s*\/\s*op\w*|ofriichten?|opriichten?)\b[\s,:;-]*/i; // also "Ofriichte vum Science Mobil"
 // team meetings, trainings etc. (in Thema or in a Remarque column) become calendar events
 const MEET=/r[eé]union|reunioun|versammlung|sitzung|meeting|\bteams\b|teambuilding|formation|klausur|besprech/i;
 const ALLDAY=/ganz(en)?\s*dag|ganzen\s*tag|journ[eé]e\s*enti[eè]re|toute\s*la\s*journ[eé]e/i;
@@ -283,7 +283,7 @@ function buildModel(rows,hide){
     const mk=MARKER.exec(thema);
     if(mk){isMarker=true;const w=mk[1].toLowerCase();
       if(/^of\s*\/\s*op/.test(w)){cutNow=true;setup=true;teardown=true;}
-      else if(w==='ofriichten'){cutAfter=true;teardown=true;}
+      else if(/^ofriichten?$/.test(w)){cutAfter=true;teardown=true;}
       else setup=true;
       thema=thema.slice(mk[0].length).trim();}
     if(cutNow){placements.push({lines:[]});pi=placements.length-1;}
@@ -357,6 +357,9 @@ function sheetAddress(pl){
   if(geo)return {a:geo,src:'sheet'};
   const street=ls.find(l=>/(?:^|[\s,])(?:L-)?\d{4,5}\s+[A-Za-zÀ-ÿ]/.test(l)&&/[A-Za-zÀ-ÿ]{3}/.test(l.replace(/(?:L-)?\d{4,5}\s+[A-Za-zÀ-ÿ-]+.*$/,'')));
   if(street)return {a:street,src:'sheet'};
+  // a school named in full under the title ("LTETT" -> "Lycée Technique Ettelbruck")
+  const full=ls.find(l=>SCHOOL_WORD.test(l)&&!/\d/.test(l)&&l.length>pl.title.length&&!/\bltett\b|\blnw\b|\blcd\b/i.test(l));
+  if(full)return {a:full,src:'guess'};
   // just a town name ("Mäerzeg") -> its school; a named place ("Iechternach Lycée", "Uckange Parc des hauts fourneaux") as it is
   return {a:SCHOOL_WORD.test(pl.title)||/\s/.test(pl.title)?pl.title:'École '+pl.title,src:'guess'};
 }
