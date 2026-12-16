@@ -137,7 +137,7 @@ const CONFIG = {
   // the sheet address lives in wrangler.toml, the passwords are Cloudflare secrets.
   apiBase: typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ?'http://localhost:8787/' : 'https://guiden-planung.dan-9d4.workers.dev/',
   refreshMinutes: 5,
-  horizonMonths: 2,          // planning further ahead than this is "not fixed yet" (warning); also the calendar feed's range
+  plannedSites: 3,           // the current site + the next 3 are planned; later is "not fixed yet" (warning); also the calendar feed's range
   showWeeks: 6,              // the app shows this week + this many weeks; the "next 6 weeks" button adds as many again
   hideGuides: ['Martine'],
   // school year this sheet tab belongs to. After `end`, the app shows a reminder to switch to the new
@@ -392,6 +392,19 @@ function applyEdits(model,edits){
   for(const d of days.values())d.events.sort((a,b)=>at(a)<at(b)?-1:at(a)>at(b)?1:0);
   return {...model,days:[...days.values()].sort((a,b)=>a.date<b.date?-1:1)};
 }
+// last planned date: the end of the last day of the next CONFIG.plannedSites sites (after the current one), moved to that
+// week's Sunday. With fewer sites left in the sheet, the end of the sheet.
+function planEnd(m,today){
+  if(!CONFIG.plannedSites)return '9999-12-31';
+  const span=new Map();let last=today;
+  for(const d of m.days){if(d.date>last)last=d.date;
+    if(d.pl<0||!(m.placements[d.pl]||{}).title)continue;
+    const s=span.get(d.pl);if(s)s[1]=d.date;else span.set(d.pl,[d.date,d.date]);}
+  const next=[...span.values()].filter(s=>s[0]>today).sort((a,b)=>a[0]<b[0]?-1:1);
+  const end=next.length<CONFIG.plannedSites?last:next[CONFIG.plannedSites-1][1];
+  const t=new Date(end+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+(7-t.getUTCDay())%7);
+  return t.toISOString().slice(0,10);
+}
 /*CORE-END*/
 
 /* ======================= VIEW LOGIC ======================= */
@@ -411,13 +424,6 @@ const MS=['Jan','Feb','Mäe','Abr','Mee','Jun','Jul','Aug','Sep','Okt','Nov','De
 const wdi=d=>(d.getDay()+6)%7;
 const fmtDay=s=>{const d=toDate(s);return `${WD[wdi(d)]}, ${d.getDate()}. ${MS[d.getMonth()]}`;};
 const fmtShort=s=>{const d=toDate(s);return `${d.getDate()}. ${MS[d.getMonth()]}`;};
-// last visible date: today + horizonMonths, moved to the Sunday of that week
-function horizonEnd(){
-  if(!CONFIG.horizonMonths)return '9999-12-31';
-  const d=new Date();d.setHours(12,0,0,0);const day=d.getDate();
-  d.setMonth(d.getMonth()+CONFIG.horizonMonths);if(d.getDate()!==day)d.setDate(0); // 31 Dec + 2 → 28/29 Feb, not 3 Mar
-  return addDays(mondayOf(ymd(d)),6);
-}
 function isoWeek(s){const d=toDate(s);d.setDate(d.getDate()+3-((d.getDay()+6)%7));const w1=new Date(d.getFullYear(),0,4,12);return 1+Math.round(((d-w1)/864e5-3+((w1.getDay()+6)%7))/7);}
 
 const S={model:null,guide:localStorage.getItem('guide')||'',view:localStorage.getItem('view')||'',week:null,showPast:false,q:'',fetchedAt:0,offline:false};
@@ -562,7 +568,7 @@ async function login(pw){
 function logout(){['pw','me','csv','csvAt','guide','places','edits'].forEach(LS.del);S.places={};S.edits={};S.pw='';S.me='';S.model=null;S.guide='';showLogin('');}
 // builds the model from a sheet text and shows it; scrolls to this week the first time only
 function useText(text){
-  try{S.base=buildModel(parseCSV(text),CONFIG.hideGuides);S.full=applyEdits(S.base,S.edits);S.horizon=horizonEnd();
+  try{S.base=buildModel(parseCSV(text),CONFIG.hideGuides);S.full=applyEdits(S.base,S.edits);S.horizon=planEnd(S.base,ymd(new Date()));
     S.lastDay=S.full.days.map(d=>d.date).pop()||'';
     applyLimit();}catch(e){$('#status').textContent='D’Layout vun der Tabell konnt net gelies ginn: '+e.message;$('#status').className='off';return;}
   if(S.guide&&!S.model.guides.some(g=>g.toLowerCase()===S.guide.toLowerCase()))S.guide='';
@@ -615,7 +621,7 @@ const unfinished=wk=>{const ds=weekDays(S.full,wk);
   return off<5;};
 const NOT_DONE=`<div class="notice">D’Planung fir dës Woch ass nach net fäerdeg.</div>`;
 const HOL_NOTE=n=>`<div class="notice hol">Schoulvakanz: ${esc(n)}</div>`;
-const NOT_FIX=`<div class="notice warn">Méi wéi ${CONFIG.horizonMonths} Méint am Viraus: dës Planung ass nach net fix a kann nach änneren.</div>`;
+const NOT_FIX=`<div class="notice warn">Méi wäit wéi déi nächst ${CONFIG.plannedSites} Standuerter: dës Planung ass nach net fix a kann nach änneren.</div>`;
 function setStatus(){
   const el=$('#status');const f=S.fetchedAt?new Date(S.fetchedAt):null;const t=f?`${f.getDate()}. ${MS[f.getMonth()]}, ${pad(f.getHours())}:${pad(f.getMinutes())}`:'nie';
   el.textContent=S.offline?`Offline – gespäichert Donnéeën vum ${t}`:`Aktualiséiert: ${t}`;el.className=S.offline?'off':'';
@@ -692,7 +698,7 @@ function calBlock(g){
     <div class="calbtns"><a class="icon" href="${esc(webcal)}">iPhone / Outlook: abonnéieren</a>
     <a class="icon" href="${esc(google)}" target="_blank" rel="noopener">Android / Google Kalenner</a>
     <button class="icon" id="copyics" data-u="${esc(u)}">Link kopéieren</button></div>
-    <div class="meta">Eemol abonnéieren: de Kalenner aktualiséiert sech dann eleng (meeschtens all puer Stonnen). Weist déi nächst ${CONFIG.horizonMonths} Méint, ouni Garantie: kuck am Zweifel hei an der App.</div></details>`;
+    <div class="meta">Eemol abonnéieren: de Kalenner aktualiséiert sech dann eleng (meeschtens all puer Stonnen). Weist bis bei déi nächst ${CONFIG.plannedSites} Standuerter, ouni Garantie: kuck am Zweifel hei an der App.</div></details>`;
 }
 function renderAgenda(){
   const m=S.model,g=S.guide,today=ymd(new Date());
